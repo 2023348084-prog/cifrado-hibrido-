@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Cifrado Híbrido</title>
+</head>
+<body>
+
+<h2>Cifrado Híbrido PRACTICA</h2>
+
+<textarea id="mensaje" rows="5" cols="40" placeholder="Escribe el mensaje que tu quieras"></textarea>
+<br><br>
+<button onclick="enviarMensaje()">Enviar</button>
+
+<script>
+
+async function enviarMensaje() {
+
+    const texto = document.getElementById("mensaje").value;
+
+    const response = await fetch("http://localhost:3000/api/public-key");
+    const data = await response.json();
+    const publicKeyPem = data.publicKey;
+
+    const publicKeyBuffer = str2ab(atob(publicKeyPem
+        .replace(/-----BEGIN PUBLIC KEY/, "")
+        .replace(/-----END PUBLIC KEY-----/, "")
+        .replace(/\n/g, "")
+    ));
+
+    const publicKey = await crypto.subtle.importKey(
+        "spki",
+        publicKeyBuffer,
+        {
+            name: "RSA-OAEP",
+            hash: "SHA-256"
+        },
+        false,
+        ["encrypt"]
+    );
+
+    const aesKey = await crypto.subtle.generateKey(
+        {
+            name: "AES-CBC",
+            length: 256
+        },
+        true,
+        ["encrypt", "decrypt"]
+    );
+
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+
+    const encodedText = new TextEncoder().encode(texto);
+
+    const encryptedMessage = await crypto.subtle.encrypt(
+        {
+            name: "AES-CBC",
+            iv: iv
+        },
+        aesKey,
+        encodedText
+    );
+
+    const exportedKey = await crypto.subtle.exportKey("raw", aesKey);
+
+    const encryptedKey = await crypto.subtle.encrypt(
+        {
+            name: "RSA-OAEP"
+        },
+        publicKey,
+        exportedKey
+    );
+
+    await fetch("http://localhost:3000/api/secure-message", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            encryptedMessage: arrayBufferToBase64(encryptedMessage),
+            encryptedKey: arrayBufferToBase64(encryptedKey),
+            iv: arrayBufferToBase64(iv)
+        })
+    });
+
+    alert("Mensaje enviado cifrado");
+}
+
+function arrayBufferToBase64(buffer) {
+    let binary = '';
+    let bytes = new Uint8Array(buffer);
+    let len = bytes.byteLength;
+    for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+}
+
+function str2ab(str) {
+    const buf = new ArrayBuffer(str.length);
+    const bufView = new Uint8Array(buf);
+    for (let i = 0; i < str.length; i++) {
+        bufView[i] = str.charCodeAt(i);
+    }
+    return buf;
+}
+
+</script>
+
+</body>
+</html>
